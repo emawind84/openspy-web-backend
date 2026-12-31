@@ -9,30 +9,38 @@ A [docker-compose](/docker-compose.yaml) script and [Dockerfile](/Dockerfile) ha
 ## Plain text passwords
 Due to some unfortunate choices by GameSpy, a "client challenge" is used in combination with a server challenge in the GP protocol. The server responds with an expected result, which is calculated using the md5 hash of the plaintext password. At best an unsalted MD5 hash can be used, however at this point in time it is kept plain text due to this reason, and to avoid potential issues with future services which are integrated. A solution being considered is to instead assign the user a password, however its unclear how to get this information to the user, as most games do not expect anything like email verification before being able to use their account. Another idea is "per game" passwords, but in the end they would be plain text (or unsalted MD5) anyways.
 
-## Generating an API Key
+## RSA keys and API tokens
 
-### HTTP Auth Private Key
-This key can be of any length
+The Compose file contains the `APIKeyPrivateKey`, `PresencePreAuthPrivateKey`, and `HTTP_API_KEY` settings. The first two are separate RSA private keys; `HTTP_API_KEY` is an API token used by the SQL seeder. The backend expects each private key as a single-line Base64-encoded DER value.
 
-`
-openssl genrsa -out http_auth_key.pem 2048
-`
+To generate replacement RSA keys, create PKCS#1 PEM files:
 
-Take the base64 string, and make it into 1 line. That string is value to set APIKeyPrivateKey to.
+```sh
+mkdir -p sql/dev-keys
+openssl genrsa -traditional -out sql/dev-keys/http_auth_key.pem 2048
+openssl genrsa -traditional -out sql/dev-keys/preauth_key.pem 512
+```
 
-### Generating an HTTP Auth Key for requests
+Use the Base64 text between each PEM file's header and footer as the matching Compose value. Use 2048 bits for `APIKeyPrivateKey` and 512 bits for `PresencePreAuthPrivateKey` (BF2142 compatibility); do not reuse the same key for both. Restart `core-web` after changing either key. Changing `APIKeyPrivateKey` invalidates API tokens generated with its previous value.
 
-This next part needs improvement, but basically comment out the Authorize attribute in the APIKeyController, and make a request to GenerateKey to make an admin key. This is for your first key, any key made after will not require this, so its easier to just do it locally.
+Generate a new seeder token with `POST /api/APIKey/GenerateKey`. The request must include an existing Admin token in the `APIKey` header, and the request body must grant the new token the Admin role so the seeder can call the Game and Group sync endpoints. The PowerShell example below reads the current token from Compose and prints the new token; copy that output into the `HTTP_API_KEY` property in Compose if you want to replace it.
 
-`
-curl -X POST "http://localhost:5000/api/APIKey/GenerateKey" -H  "accept: text/plain" -H  "Content-Type: application/json-patch+json" -d "{  \"name\": \"dev test key\",  \"roles\": [    \"Admin\"  ]}"
-`
+Run this in Windows 10 PowerShell from the backend repository root:
 
-### Presence Preauth Key
+```powershell
+$compose = Get-Content ".\docker-compose.yaml" -Raw
+$match = [regex]::Match($compose, '(?m)^\s*HTTP_API_KEY:\s*"([^"]+)"\s*$')
+if (-not $match.Success) { throw "HTTP_API_KEY was not found in docker-compose.yaml" }
+$adminKey = $match.Groups[1].Value
 
-This key should be 512 bits, otherwise some games may not work properly, due to exceeding the maximum size for auth tokens. Most games can handle longer, but some such as Battlefield 2142 cannot.
+$body = @{ name = "sql-seeder"; roles = @("Admin") } | ConvertTo-Json -Compress
+$headers = @{ Accept = "text/plain"; APIKey = $adminKey }
+$apiKey = Invoke-RestMethod -Method Post `
+	-Uri "http://localhost:8080/api/APIKey/GenerateKey" `
+	-Headers $headers `
+	-ContentType "application/json" `
+	-Body $body
 
-`
-openssl genrsa -out preauth_key.pem 512
-`
+([string]$apiKey).Trim().Trim('"')
+```
 

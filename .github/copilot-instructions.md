@@ -1,0 +1,3 @@
+# OpenSpy Web Backend workspace context
+
+For tasks involving local OpenSpy architecture, Docker startup, BF2142 authentication/stats, VPN connectivity, or the paired C++ Core repo, first read [the shared OpenSpy local setup notes](../openspy-core/OPENSPY-LOCAL-SETUP.md). Treat runtime addresses and container state as last-known values; verify before relying on them. Never disclose or commit secrets/private keys; avoid selecting or logging account passwords. Update the shared setup note when verified persistent configuration changes.

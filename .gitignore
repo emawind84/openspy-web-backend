@@ -1,0 +1,4 @@
+openspy-web-backend/obj/
+.vscode/
+/secrets/
+/sql/dev-keys/
